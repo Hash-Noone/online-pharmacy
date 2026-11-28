@@ -171,7 +171,7 @@ input[type="search"] { padding-left: 16px; }
 .form-group input { width: 100%; }
 .auth-button { width: 100%; }
 .form-message { margin-top: 20px; text-align: center; font-size: 14px; overflow-wrap: anywhere; }
-.form-message:empty { display: none; }
+.form-message:empty { margin-top: 0; }
 .auth-footer { text-align: center; margin-top: 24px; color: var(--text-muted); font-size: 13px; }
 .auth-footer a { font-weight: 650; }
 .payment-status-card { text-align: center; }
