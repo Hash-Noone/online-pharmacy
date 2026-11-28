@@ -271,7 +271,8 @@ input[type="search"] { padding-left: 16px; }
     .site-nav { min-height: 76px; flex-wrap: wrap; gap: 0; padding: 16px 24px; }
     .brand { font-size: 23px; }
     #mobile-menu-toggle { display: block; }
-    .nav-links { width: 100%; flex-direction: column; align-items: stretch; gap: 4px; padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--border); }
+    .nav-links { width: 100%; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--border); max-height: calc(100vh - 108px); max-height: calc(100svh - 108px); overflow-y: auto; overscroll-behavior-y: contain; }
+    .nav-links > * { flex-shrink: 0; }
     .nav-links a { padding: 12px; }
     .nav-links a[href="cart.html"], #theme-toggle { margin-left: 0; }
     #theme-toggle { margin-top: 4px; text-align: left; }
