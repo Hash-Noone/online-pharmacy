@@ -20,13 +20,8 @@ class RenderedHTML(HTMLParser):
         self.tags.append((tag, dict(attributes)))
 
 
-@pytest.mark.parametrize("page, role, expected", [
-    ("admin", "admin", ["name", "category", "username", "address"]),
-    ("medicines", "customer", ["name", "category", "description"]),
-    ("orders", "customer", ["name", "address"]),
-    ("cart", "customer", ["name"]),
-])
-def test_frontend_renders_database_strings_as_text(page, role, expected):
+@pytest.fixture
+def frontend_data():
     strings = {
         field: f"""<{field}-sample> & "'"""
         for field in ("name", "category", "description", "username", "address")
@@ -53,12 +48,27 @@ def test_frontend_renders_database_strings_as_text(page, role, expected):
             "low_stock": [medicine], "best_sellers": [medicine],
         },
     }
+    return api, strings, image_url
+
+
+def run_frontend(api, page, role, *args):
     result = subprocess.run(
-        ["node", "tests/render_frontend.cjs", page, role],
+        ["node", "tests/render_frontend.cjs", page, role, *args],
         input=json.dumps(api), capture_output=True, text=True, timeout=10,
     )
     assert result.returncode == 0, result.stderr
-    html = json.loads(result.stdout)
+    return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize("page, role, expected", [
+    ("admin", "admin", ["name", "category", "username", "address"]),
+    ("medicines", "customer", ["name", "category", "description"]),
+    ("orders", "customer", ["name", "address"]),
+    ("cart", "customer", ["name"]),
+])
+def test_frontend_renders_database_strings_as_text(page, role, expected, frontend_data):
+    api, strings, image_url = frontend_data
+    html = run_frontend(api, page, role)
     assert len(html) == (4 if page == "admin" else 1)
     for fragment in html:
         rendered = RenderedHTML(fragment)
@@ -74,3 +84,28 @@ def test_frontend_renders_database_strings_as_text(page, role, expected):
         inputs = [attrs for tag, attrs in RenderedHTML(html[0]).tags if tag == "input"]
         assert inputs[0]["class"] == "cart-quantity-input"
         assert inputs[0]["aria-label"] == "Quantity"
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_admin_order_status_refresh(frontend_data, accepted):
+    api, _, _ = frontend_data
+    order = api["/admin/orders"][0]
+    path = f"/admin/orders/{order['id']}/status"
+    target = "Cancelled" if accepted else "Processing"
+    api[path] = {"status": target} if accepted else {"detail": "Order must be paid"}
+
+    result = run_frontend(api, "admin", "admin", target)
+    put = next(request for request in result["requests"] if request["method"] == "PUT")
+    assert put["path"] == path
+    assert json.loads(put["body"]) == {"status": target}
+    assert result["statusSelect"]["value"] == ""
+    assert result["statusSelect"]["disabled"] is False
+
+    requested_paths = [request["path"] for request in result["requests"]]
+    assert requested_paths.count("/admin/orders") == 2
+    assert requested_paths.count("/medicines") == (2 if accepted else 1)
+    assert result["alerts"] == ([] if accepted else ["Order must be paid"])
+    if accepted:
+        assert any("<td>3</td>" in row for row in result["html"])
+    else:
+        assert "<td>Pending</td>" in result["html"][-1]

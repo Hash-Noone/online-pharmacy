@@ -193,7 +193,7 @@ function loadOrders() {
             document.querySelectorAll(".order-status-select").forEach(select => {
                 select.addEventListener("change", () => {
                     if (!select.value) return;
-                    updateOrderStatus(select.dataset.id, select.value);
+                    updateOrderStatus(select);
                 });
             });
         })
@@ -202,25 +202,28 @@ function loadOrders() {
 
 document.getElementById("orders-sort").addEventListener("change", loadOrders);
 
-function updateOrderStatus(orderId, status) {
+function updateOrderStatus(select) {
+    const { value: status, dataset: { id: orderId } } = select;
+    select.value = "";
+    select.disabled = true;
+
     fetch(`/admin/orders/${orderId}/status`, {
         method: "PUT",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ status }),
     })
-        .then(response => {
+        .then(async response => {
             if (handleAuthError(response)) return;
-            return response.json();
-        })
-        .then(data => {
-            if (!data) return;
-            if (data.detail) {
-                alert(data.detail);
+            const data = await response.json();
+            loadOrders();
+            if (!response.ok) {
+                alert(data.detail || "Could not update order status");
                 return;
             }
-            loadOrders();
+            loadMedicines();
         })
-        .catch(error => console.error("Error updating order:", error));
+        .catch(error => console.error("Error updating order:", error))
+        .finally(() => { select.disabled = false; });
 }
 
 // --- Analytics ---
