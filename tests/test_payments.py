@@ -256,9 +256,11 @@ def test_signed_refund_events_reconcile_cancelled_order(
     assert status(client, buyer)["payment_status"] == "Refunded"
 
 
-@pytest.mark.parametrize("refund_status", ["pending", "processed", None])
+@pytest.mark.parametrize("refund_status, related", [
+    ("pending", True), ("processed", True), ("processed", False), (None, False),
+])
 def test_webhook_retries_after_refund_timeout_without_creating_a_second_refund(
-    client, admin, payment, pharmacy, monkeypatch, refund_status,
+    client, admin, payment, pharmacy, monkeypatch, refund_status, related,
 ):
     buyer, _, attempt = payment
     reference, amount = attempt["reference"], attempt["amount"]
@@ -282,11 +284,15 @@ def test_webhook_retries_after_refund_timeout_without_creating_a_second_refund(
 
     def find_refund(url, *, headers, params):
         assert url == "https://api.paystack.co/refund"
-        assert params == {"transaction": transaction_id}
+        assert params == {"reference": reference}
         requests.append("GET")
-        refunds = [] if refund_status is None else [
-            {"transaction": transaction_id, "amount": str(amount), "status": refund_status},
-        ]
+        transaction = str(transaction_id) if refund_status == "pending" else {
+            "reference": reference if related else "unrelated-payment",
+            "id": transaction_id if related else transaction_id + 1,
+        }
+        refunds = [] if refund_status is None else [{
+            "transaction": transaction, "amount": str(amount), "status": refund_status,
+        }]
         return httpx.Response(200, request=httpx.Request("GET", url), json={
             "status": True, "data": refunds,
         })
@@ -297,5 +303,6 @@ def test_webhook_retries_after_refund_timeout_without_creating_a_second_refund(
     assert send_paystack_event(client, pharmacy, "charge.success", charge).status_code == 502
     assert status(client, buyer)["payment_status"] == "Paid"
     assert send_paystack_event(client, pharmacy, "charge.success", charge).status_code == 200
-    assert requests == (["POST", "GET", "POST"] if refund_status is None else ["POST", "GET"])
-    assert status(client, buyer)["payment_status"] == ("Refunded" if refund_status == "processed" else "Paid")
+    assert requests == (["POST", "GET"] if related else ["POST", "GET", "POST"])
+    expected_status = "Refunded" if related and refund_status == "processed" else "Paid"
+    assert status(client, buyer)["payment_status"] == expected_status

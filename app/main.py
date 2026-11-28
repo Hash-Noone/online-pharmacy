@@ -435,15 +435,36 @@ def paystack_refund_data(response: httpx.Response):
     return payload.get("data")
 
 
+def refund_matches_transaction(refund: dict, reference: str | None, transaction_id: int | str | None) -> bool:
+    original = refund.get("transaction")
+    original_reference = refund.get("transaction_reference")
+    original_id = refund.get("transaction_id")
+    if isinstance(original, dict):
+        original_reference = original_reference or original.get("reference")
+        original_id = original_id or original.get("id")
+    else:
+        original_id = original_id or original
+    if original_reference is not None:
+        return original_reference == reference
+    return (
+        original == reference and reference is not None
+        or transaction_id is not None and str(original_id) == str(transaction_id)
+    )
+
+
 def request_paystack_refund(order: models.Order, transaction_id: int | str | None) -> bool:
     url = "https://api.paystack.co/refund"
     headers = {"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"}
     if order.payment_status == PaymentStatus.PAID.value:
         refunds = paystack_refund_data(httpx.get(
-            url, headers=headers, params={"transaction": transaction_id or order.payment_reference},
+            url, headers=headers, params={"reference": order.payment_reference},
         ))
         if not isinstance(refunds, list) or not all(isinstance(refund, dict) for refund in refunds):
             raise ValueError("Paystack did not return a refund list")
+        refunds = [
+            refund for refund in refunds
+            if refund_matches_transaction(refund, order.payment_reference, transaction_id)
+        ]
         if refunds:
             return any(
                 refund.get("status") == "processed" and refund_amount_matches(order, refund.get("amount"))
