@@ -202,7 +202,7 @@ def test_late_charge_on_cancelled_order(
         response = client.post(f"{path}/verify", headers=buyer, params={"reference": reference})
     expected_response = 502 if refund_status == "error" and source == "webhook" else 200
     assert response.status_code == expected_response, response.text
-    expected_refund = {"transaction": reference, "reference": f"refund-{order_id}"}
+    expected_refund = {"transaction": reference}
     assert refunds == [expected_refund]
 
     order = client.get(f"/orders/{order_id}", headers=admin).json()
@@ -256,39 +256,46 @@ def test_signed_refund_events_reconcile_cancelled_order(
     assert status(client, buyer)["payment_status"] == "Refunded"
 
 
-@pytest.mark.parametrize("refund_status", ["pending", "processed"])
+@pytest.mark.parametrize("refund_status", ["pending", "processed", None])
 def test_webhook_retries_after_refund_timeout_without_creating_a_second_refund(
     client, admin, payment, pharmacy, monkeypatch, refund_status,
 ):
     buyer, _, attempt = payment
     reference, amount = attempt["reference"], attempt["amount"]
     order_id = status(client, buyer)["id"]
-    refund_reference = f"refund-{order_id}"
+    transaction_id = 123456789
     assert client.put(
         f"/admin/orders/{order_id}/status", headers=admin, json={"status": "Cancelled"},
     ).status_code == 200
 
-    accepted = set()
+    requests = []
 
     def refund(url, *, headers, json):
         assert url == "https://api.paystack.co/refund"
-        assert json == {"transaction": reference, "reference": refund_reference}
-        if refund_reference in accepted:
-            return httpx.Response(409, request=httpx.Request("POST", url))
-        accepted.add(refund_reference)
-        raise httpx.ReadTimeout("Response lost after accepting refund")
+        assert json == {"transaction": reference}
+        requests.append("POST")
+        if len(requests) == 1:
+            raise httpx.ReadTimeout("Response lost when submitting refund")
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "status": True, "data": {"status": "pending"},
+        })
 
     def find_refund(url, *, headers, params):
         assert url == "https://api.paystack.co/refund"
-        assert params == {"reference": refund_reference}
-        assert accepted == {refund_reference}
+        assert params == {"transaction": transaction_id}
+        requests.append("GET")
+        refunds = [] if refund_status is None else [
+            {"transaction": transaction_id, "amount": str(amount), "status": refund_status},
+        ]
         return httpx.Response(200, request=httpx.Request("GET", url), json={
-            "status": True, "data": [{"reference": refund_reference, "status": refund_status}],
+            "status": True, "data": refunds,
         })
 
     monkeypatch.setattr(pharmacy.httpx, "post", refund)
     monkeypatch.setattr(pharmacy.httpx, "get", find_refund)
-    assert webhook(client, pharmacy, reference, amount).status_code == 502
+    charge = {"id": transaction_id, "reference": reference, "amount": amount}
+    assert send_paystack_event(client, pharmacy, "charge.success", charge).status_code == 502
     assert status(client, buyer)["payment_status"] == "Paid"
-    assert webhook(client, pharmacy, reference, amount).status_code == 200
+    assert send_paystack_event(client, pharmacy, "charge.success", charge).status_code == 200
+    assert requests == (["POST", "GET", "POST"] if refund_status is None else ["POST", "GET"])
     assert status(client, buyer)["payment_status"] == ("Refunded" if refund_status == "processed" else "Paid")
