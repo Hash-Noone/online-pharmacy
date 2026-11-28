@@ -444,11 +444,9 @@ def refund_matches_transaction(refund: dict, reference: str | None, transaction_
         original_id = original_id or original.get("id")
     else:
         original_id = original_id or original
-    if original_reference is not None:
-        return original_reference == reference
     return (
-        original == reference and reference is not None
-        or transaction_id is not None and str(original_id) == str(transaction_id)
+        reference is not None and reference in (original_reference, original)
+        or transaction_id is not None and original_id is not None and str(original_id) == str(transaction_id)
     )
 
 
@@ -976,8 +974,8 @@ def verify_payment(
 
     if reference != order.payment_reference:
         raise HTTPException(status_code=400, detail="Payment reference does not match order")
-    if order.payment_status == PaymentStatus.PAID.value:
-        record_successful_payment(db, order)
+    already_paid = order.payment_status == PaymentStatus.PAID.value
+    if already_paid and order.status != OrderStatus.CANCELLED.value:
         return {"message": "Payment verified successfully", "order": order_to_schema(order)}
     if order.payment_status == PaymentStatus.REFUNDED.value:
         raise HTTPException(status_code=400, detail="Payment has already been refunded")
@@ -987,7 +985,7 @@ def verify_payment(
         raise HTTPException(status_code=400, detail="Could not verify payment")
 
     check_payment_transaction(order, transaction)
-    if transaction.get("status") != "success":
+    if not already_paid and transaction.get("status") != "success":
         if transaction.get("status") in ("abandoned", "failed"):
             order.payment_status = PaymentStatus.FAILED.value
             db.commit()

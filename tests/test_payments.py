@@ -308,3 +308,51 @@ def test_webhook_retries_after_refund_timeout_without_creating_a_second_refund(
     assert requests == (["POST", "GET"] if blocks_retry else ["POST", "GET", "POST"])
     expected_status = "Refunded" if related and refund_status == "processed" else "Paid"
     assert status(client, buyer)["payment_status"] == expected_status
+
+
+@pytest.mark.parametrize("include_reference", [False, True])
+def test_cancelled_order_verify_matches_existing_refund_by_transaction_id(
+    client, admin, payment, paystack, pharmacy, monkeypatch, include_reference,
+):
+    buyer, path, attempt = payment
+    reference, amount = attempt["reference"], attempt["amount"]
+    transaction_id = 123456789
+    _, transactions = paystack
+    transactions[reference] = {
+        "id": transaction_id, "reference": reference, "amount": amount, "status": "success",
+    }
+    order_id = status(client, buyer)["id"]
+    assert client.put(
+        f"/admin/orders/{order_id}/status", headers=admin, json={"status": "Cancelled"},
+    ).status_code == 200
+
+    requests = []
+    verify_transaction = pharmacy.httpx.get
+
+    def get(url, *, headers, params=None):
+        if url != "https://api.paystack.co/refund":
+            requests.append("VERIFY")
+            return verify_transaction(url, headers=headers)
+        assert params == {"reference": reference}
+        requests.append("LOOKUP")
+        refund = {"transaction": transaction_id, "amount": amount, "status": "pending"}
+        if include_reference:
+            refund["transaction_reference"] = "different-reference"
+        return httpx.Response(200, request=httpx.Request("GET", url), json={
+            "status": True, "data": [refund],
+        })
+
+    def refund(url, *, headers, json):
+        assert json == {"transaction": reference}
+        requests.append("POST")
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "status": True, "data": {"status": "pending"},
+        })
+
+    monkeypatch.setattr(pharmacy.httpx, "get", get)
+    monkeypatch.setattr(pharmacy.httpx, "post", refund)
+    for _ in range(2):
+        response = client.post(f"{path}/verify", headers=buyer, params={"reference": reference})
+        assert response.status_code == 200
+        assert response.json()["order"]["payment_status"] == "Paid"
+    assert requests == ["VERIFY", "POST", "VERIFY", "LOOKUP"]
