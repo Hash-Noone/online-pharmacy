@@ -10,13 +10,13 @@
 
     function applyFilters() {
         const cards = [...list.querySelectorAll(".medicine-card")];
-        const query = search.value.trim().toLocaleLowerCase();
+        const query = search.value.trim().toLowerCase();
         let visible = 0;
 
         cards.forEach(card => {
-            const cardCategory = card.querySelector(".medicine-category").textContent.trim().toLocaleLowerCase();
+            const cardCategory = card.querySelector(".medicine-category").textContent.trim().toLowerCase();
             const searchable = [...card.querySelectorAll("h3, .medicine-description, .medicine-category")]
-                .map(element => element.textContent).join(" ").toLocaleLowerCase();
+                .map(element => element.textContent).join(" ").toLowerCase();
             const matches = searchable.includes(query) && (!category.value || cardCategory === category.value);
             card.hidden = !matches;
             if (matches) visible += 1;
@@ -36,7 +36,7 @@
         const categories = new Map();
         cards.forEach(card => {
             const label = card.querySelector(".medicine-category").textContent.trim();
-            const value = label.toLocaleLowerCase();
+            const value = label.toLowerCase();
             if (value && !categories.has(value)) categories.set(value, label);
         });
 
