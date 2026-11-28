@@ -15,28 +15,29 @@
 </head>
 
 <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
 
     <header>
-        <nav>
-            <h1>PharmaHub</h1>
+        <nav class="site-nav" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="PharmaHub home"><span class="brand-mark" aria-hidden="true">+</span>Pharma<span>Hub</span></a>
 
-            <div>
+            <div class="nav-links" id="navigation-links">
                 <a href="index.html">Home</a>
                 <a href="medicines.html">Medicines</a>
                 <a href="register.html">Register</a>
-                <a href="cart.html">Cart 🛒</a>
+                <a href="cart.html">Cart</a>
             </div>
         </nav>
     </header>
 
-    <main class="auth-page">
+    <main class="auth-page" id="main-content" tabindex="-1">
 
     <section class="auth-card">
 
         <div class="auth-header">
-            <div class="auth-icon">🔐</div>
+            <div class="auth-icon" aria-hidden="true">+</div>
 
-            <h2>Welcome Back</h2>
+            <h1>Welcome back.</h1>
 
             <p>
                 Login to your PharmaHub account.
@@ -51,6 +52,7 @@
                 <input
                     type="text"
                     id="username"
+                    autocomplete="username"
                     placeholder="Enter your username"
                     required
                 >
@@ -62,6 +64,7 @@
                 <input
                     type="password"
                     id="password"
+                    autocomplete="current-password"
                     placeholder="Enter your password"
                     required
                 >
@@ -73,7 +76,7 @@
 
         </form>
 
-        <p id="login-message" class="form-message"></p>
+        <p id="login-message" class="form-message" role="status"></p>
 
         <p class="auth-footer">
             Don't have an account?

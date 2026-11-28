@@ -18,26 +18,28 @@
 </head>
 
 <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
 
     <header>
-        <nav>
-        <h1>PharmaHub</h1>
+        <nav class="site-nav" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="PharmaHub home"><span class="brand-mark" aria-hidden="true">+</span>Pharma<span>Hub</span></a>
 
-            <div>
+            <div class="nav-links" id="navigation-links">
                 <a href="index.html">Home</a>
                 <a href="medicines.html">Medicines</a>
-                <a href="cart.html">Cart 🛒</a>
+                <a href="cart.html">Cart</a>
                 <a href="login.html">Login</a>
             </div>
         </nav>
     </header>
 
 
-    <main class="medicines-page">
+    <main class="medicines-page" id="main-content" tabindex="-1">
 
         <section class="medicines-header">
 
-            <h2>Our Medicines</h2>
+            <span class="eyebrow">Your everyday care</span>
+            <h1>Find what you need.</h1>
 
             <p>
                 Browse our selection of quality medicines and healthcare products.
@@ -46,16 +48,35 @@
         </section>
 
 
-        <section id="medicine-list" class="medicine-grid">
+        <div class="catalog-toolbar" id="catalog-filters" hidden>
+            <div>
+                <label for="medicine-search">Search medicines</label>
+                <input id="medicine-search" type="search" placeholder="Search by name or description" autocomplete="off" aria-controls="medicine-list">
+            </div>
+            <div>
+                <label for="medicine-category">Category</label>
+                <select id="medicine-category" aria-controls="medicine-list">
+                    <option value="">All categories</option>
+                </select>
+            </div>
+        </div>
+        <p id="catalog-count" class="catalog-count" role="status"></p>
+        <section id="medicine-list" class="medicine-grid" aria-label="Medicines">
 
             <p>Loading medicines...</p>
 
         </section>
 
+        <div id="catalog-empty" class="catalog-empty" hidden>
+            <h2>No matches just yet.</h2>
+            <p>Try another search or browse all medicines.</p>
+            <button id="clear-filters" class="button" type="button">Clear filters</button>
+        </div>
     </main>
 
         <script src="js/nav.js"></script>
         <script src="js/medicines.js"></script>
+        <script src="js/catalog.js"></script>
 
 </body>
 </html>

@@ -7,7 +7,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const token = localStorage.getItem("access_token");
     const role = localStorage.getItem("role");
 
-    const nav = document.querySelector("nav");
+    const nav = document.querySelector(".site-nav");
 
     if (!nav) {
         return;
@@ -62,6 +62,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         addLogoutLink(navLinks);
+        markCurrentPage(navLinks);
         return;
     }
 
@@ -81,6 +82,7 @@ document.addEventListener("DOMContentLoaded", function () {
         addOrdersLink(navLinks);
         addLogoutLink(navLinks);
 
+        markCurrentPage(navLinks);
         return;
     }
 
@@ -89,8 +91,19 @@ document.addEventListener("DOMContentLoaded", function () {
     // -------------------------
 
     // Keep the normal Login / Register / Cart links.
+    markCurrentPage(navLinks);
 });
 
+function markCurrentPage(navLinks) {
+    const page = window.location.pathname.split("/").pop() || "index.html";
+    navLinks.querySelectorAll("a").forEach(link => {
+        if (link.getAttribute("href") === page) {
+            link.setAttribute("aria-current", "page");
+        } else {
+            link.removeAttribute("aria-current");
+        }
+    });
+}
 
 // -------------------------
 // Mobile menu
@@ -107,9 +120,18 @@ function addMobileMenuButton(nav, navLinks) {
     button.type = "button";
     button.setAttribute("aria-label", "Open navigation menu");
     button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", navLinks.id);
     button.textContent = "☰";
 
     nav.insertBefore(button, navLinks);
+    nav.classList.add("menu-ready");
+
+    function closeMenu() {
+        navLinks.classList.remove("mobile-menu-open");
+        button.textContent = "☰";
+        button.setAttribute("aria-expanded", "false");
+        button.setAttribute("aria-label", "Open navigation menu");
+    }
 
     button.addEventListener("click", function () {
         const isOpen = navLinks.classList.toggle("mobile-menu-open");
@@ -125,13 +147,16 @@ function addMobileMenuButton(nav, navLinks) {
     // Close the menu after clicking a navigation link.
     navLinks.addEventListener("click", function (event) {
         if (event.target.tagName === "A") {
-            navLinks.classList.remove("mobile-menu-open");
-
-            button.textContent = "☰";
-            button.setAttribute("aria-expanded", "false");
-            button.setAttribute("aria-label", "Open navigation menu");
+            closeMenu();
         }
     });
+    nav.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && navLinks.classList.contains("mobile-menu-open")) {
+            closeMenu();
+            button.focus();
+        }
+    });
+    window.matchMedia("(max-width: 800px)").addEventListener("change", closeMenu);
 }
 
 
@@ -203,6 +228,7 @@ function addWhatsAppButton() {
     link.className = "whatsapp-float";
     link.target = "_blank";
     link.rel = "noopener";
+    link.setAttribute("aria-label", "Chat with a pharmacist on WhatsApp (opens in a new tab)");
 
     link.innerHTML = `
         <span class="whatsapp-icon">💬</span>
@@ -257,8 +283,9 @@ function addThemeToggle(navLinks) {
     function updateLabel() {
         button.textContent =
             currentTheme() === "dark"
-                ? "☀️ Light"
-                : "🌙 Dark";
+                ? "Light mode"
+                : "Dark mode";
+        button.setAttribute("aria-label", "Switch to " + (currentTheme() === "dark" ? "light" : "dark") + " mode");
     }
 
     button.addEventListener("click", function () {

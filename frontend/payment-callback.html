@@ -15,28 +15,29 @@
 </head>
 
 <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
 
     <header>
-        <nav>
-            <h1>PharmaHub</h1>
+        <nav class="site-nav" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="PharmaHub home"><span class="brand-mark" aria-hidden="true">+</span>Pharma<span>Hub</span></a>
 
-            <div>
+            <div class="nav-links" id="navigation-links">
                 <a href="index.html">Home</a>
                 <a href="medicines.html">Medicines</a>
                 <a href="login.html">Login</a>
-                <a href="cart.html">Cart 🛒</a>
+                <a href="cart.html">Cart</a>
             </div>
         </nav>
     </header>
 
-    <main class="auth-page">
+    <main class="auth-page" id="main-content" tabindex="-1">
 
         <section class="auth-card payment-status-card">
 
-            <div id="payment-spinner" class="auth-icon">⏳</div>
+            <div id="payment-spinner" class="auth-icon" aria-hidden="true">…</div>
 
-            <h2 id="payment-title">Verifying your payment…</h2>
-            <p id="payment-message">Hang on while we confirm this with Paystack.</p>
+            <h1 id="payment-title">Verifying your payment…</h1>
+            <p id="payment-message" role="status">Hang on while we confirm this with Paystack.</p>
 
             <a id="payment-orders-link" href="orders.html" class="auth-button hidden">
                 View My Orders

@@ -15,24 +15,26 @@
 </head>
 
 <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
 
     <header>
-        <nav>
-            <h1>PharmaHub</h1>
+        <nav class="site-nav" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="PharmaHub home"><span class="brand-mark" aria-hidden="true">+</span>Pharma<span>Hub</span></a>
 
-            <div>
+            <div class="nav-links" id="navigation-links">
                 <a href="index.html">Home</a>
                 <a href="medicines.html">Medicines</a>
                 <a href="login.html">Login</a>
-                <a href="cart.html">Cart 🛒</a>
+                <a href="cart.html">Cart</a>
             </div>
         </nav>
     </header>
 
-    <main class="orders-page">
+    <main class="orders-page" id="main-content" tabindex="-1">
 
         <section class="medicines-header">
-            <h2>My Orders</h2>
+            <span class="eyebrow">Your account</span>
+            <h1>My orders</h1>
             <p>Track your orders and pick up where you left off on payment.</p>
         </section>
 
@@ -44,8 +46,8 @@
             </select>
         </div>
 
-        <div id="orders-list" class="orders-list">
-            <!-- JavaScript will put orders here -->
+        <div id="orders-list" class="orders-list" aria-live="polite">
+            <p class="cart-empty">Loading your orders…</p>
         </div>
 
     </main>
