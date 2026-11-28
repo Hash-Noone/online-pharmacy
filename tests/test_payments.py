@@ -1,3 +1,4 @@
+import asyncio
 import hmac
 import json
 from uuid import UUID
@@ -51,6 +52,34 @@ def webhook(client, pharmacy, reference, amount, *, signed=True, event="charge.s
     body = json.dumps({"event": event, "data": {"reference": reference, "amount": amount}}).encode()
     signature = hmac.digest(pharmacy.PAYSTACK_SECRET_KEY.encode(), body, "sha512").hex() if signed else "invalid"
     return client.post("/payments/paystack/webhook", content=body, headers={"x-paystack-signature": signature})
+
+
+def test_webhook_rejects_oversized_declared_body_without_reading_it(pharmacy):
+    async def body():
+        pytest.fail("The body was read despite its oversized Content-Length")
+        yield b""
+
+    async def send():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=pharmacy.app), base_url="http://test") as client:
+            return await client.post("/payments/paystack/webhook", content=body(), headers={
+                "Content-Length": str(pharmacy.PAYSTACK_WEBHOOK_MAX_BYTES + 1),
+            })
+
+    assert asyncio.run(send()).status_code == 413
+
+
+@pytest.mark.parametrize("headers", [{}, {"Content-Length": "1"}])
+def test_webhook_caps_streamed_body_even_without_an_accurate_length(pharmacy, headers):
+    async def body():
+        yield b"x" * pharmacy.PAYSTACK_WEBHOOK_MAX_BYTES
+        yield b"x"
+        pytest.fail("The stream was not stopped when the body exceeded the cap")
+
+    async def send():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=pharmacy.app), base_url="http://test") as client:
+            return await client.post("/payments/paystack/webhook", content=body(), headers=headers)
+
+    assert asyncio.run(send()).status_code == 413
 
 
 def test_webhook_authenticates_and_reconciles_payment(client, pharmacy, admin, payment, order):

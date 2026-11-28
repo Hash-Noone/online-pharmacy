@@ -41,6 +41,7 @@ if not PAYSTACK_SECRET_KEY:
         "PAYSTACK_SECRET_KEY is not set. Add your Paystack secret key "
         "(sk_test_... or sk_live_...) to your .env file."
     )
+PAYSTACK_WEBHOOK_MAX_BYTES = 64 * 1024
 
 # Set this to your real deployed URL (e.g. https://pharmahub.onrender.com) once
 # you have one. If unset, we fall back to request.base_url, which is only
@@ -418,7 +419,23 @@ def fetch_paystack_transaction(reference: str) -> dict | None:
 
 
 async def paystack_event(request: Request) -> dict:
-    body = await request.body()
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            size = int(content_length)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length") from exc
+        if size < 0:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length")
+        if size > PAYSTACK_WEBHOOK_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Paystack event is too large")
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > PAYSTACK_WEBHOOK_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Paystack event is too large")
+        body.extend(chunk)
+
     signature = request.headers.get("x-paystack-signature", "")
     expected = hmac.digest(PAYSTACK_SECRET_KEY.encode(), body, "sha512").hex()
     if not hmac.compare_digest(signature.encode(), expected.encode()):
