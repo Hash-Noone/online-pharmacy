@@ -392,6 +392,13 @@ def payment_amount(order: models.Order) -> int:
     return round(order.total_price * 100)
 
 
+def refund_amount_matches(order: models.Order, amount: object) -> bool:
+    try:
+        return int(str(amount)) == payment_amount(order)
+    except ValueError:
+        return False
+
+
 def check_payment_transaction(order: models.Order, transaction: dict):
     if transaction.get("reference") != order.payment_reference:
         raise HTTPException(status_code=400, detail="Payment reference does not match order")
@@ -989,7 +996,7 @@ def paystack_webhook(event: dict = Depends(paystack_event), db: Session = Depend
         check_payment_transaction(order, transaction)
         record_successful_payment(db, order, retry_on_refund_failure=True)
     elif order.status == OrderStatus.CANCELLED.value and order.payment_status != PaymentStatus.REFUNDED.value:
-        if "amount" in transaction and transaction["amount"] != payment_amount(order):
+        if "amount" in transaction and not refund_amount_matches(order, transaction["amount"]):
             return {"message": "Event ignored"}
         if event_type == "refund.processed":
             order.payment_status = PaymentStatus.REFUNDED.value

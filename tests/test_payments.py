@@ -243,11 +243,14 @@ def test_signed_refund_events_reconcile_cancelled_order(
     assert refund_event("refund.processed", details, signed=False).status_code == 401
     assert refund_event("refund.processed", {"transaction_reference": "unknown"}).status_code == 200
     assert refund_event("refund.processed", {**details, "amount": amount - 1}).status_code == 200
+    assert refund_event("refund.processed", {**details, "amount": "invalid"}).status_code == 200
     assert refund_event("refund.failed", details).status_code == 200
     assert f"Paystack reported a failed refund for cancelled order {order_id}" in caplog.text
     assert status(client, buyer)["payment_status"] == "Paid"
 
-    assert refund_event("refund.processed", {"transaction": {"reference": reference}}).status_code == 200
+    assert refund_event(
+        "refund.processed", {"transaction": {"reference": reference}, "amount": str(amount)},
+    ).status_code == 200
     assert refund_event("refund.failed", details).status_code == 200
     assert status(client, buyer)["status"] == "Cancelled"
     assert status(client, buyer)["payment_status"] == "Refunded"
