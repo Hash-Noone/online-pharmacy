@@ -46,12 +46,12 @@ function loadMedicines() {
             medicines.forEach(medicine => {
                 const row = document.createElement("tr");
                 const thumb = medicine.image_url
-                    ? `<img class="medicine-thumb" src="${medicine.image_url}" alt="${medicine.name}" onerror="this.style.visibility='hidden';">`
+                    ? `<img class="medicine-thumb" src="${escapeHtml(medicine.image_url)}" alt="${escapeHtml(medicine.name)}" onerror="this.style.visibility='hidden';">`
                     : "—";
                 row.innerHTML = `
                     <td>${thumb}</td>
-                    <td>${medicine.name}</td>
-                    <td>${medicine.category}</td>
+                    <td>${escapeHtml(medicine.name)}</td>
+                    <td>${escapeHtml(medicine.category)}</td>
                     <td>₦${medicine.price.toLocaleString()}</td>
                     <td>${medicine.stock}</td>
                     <td><button class="delete-medicine" data-id="${medicine.id}">Delete</button></td>
@@ -171,16 +171,16 @@ function loadOrders() {
 
                 const row = document.createElement("tr");
                 row.innerHTML = `
-                    <td title="${order.id}">${shortOrderId(order.id)}</td>
-                    <td>${formatOrderDate(order.created_at)}</td>
-                    <td>${order.customer_username}</td>
-                    <td>${order.delivery_address}</td>
+                    <td title="${escapeHtml(order.id)}">${escapeHtml(shortOrderId(order.id))}</td>
+                    <td>${escapeHtml(formatOrderDate(order.created_at))}</td>
+                    <td>${escapeHtml(order.customer_username)}</td>
+                    <td>${escapeHtml(order.delivery_address)}</td>
                     <td>₦${order.total_price.toLocaleString()}</td>
-                    <td>${order.status}</td>
-                    <td>${order.payment_status}</td>
+                    <td>${escapeHtml(order.status)}</td>
+                    <td>${escapeHtml(order.payment_status)}</td>
                     <td>
                         ${options
-                            ? `<select class="order-status-select" data-id="${order.id}">
+                            ? `<select class="order-status-select" data-id="${escapeHtml(order.id)}">
                                    <option value="">Change status…</option>
                                    ${options}
                                </select>`
@@ -251,8 +251,8 @@ function loadAnalytics() {
                 data.low_stock.forEach(medicine => {
                     const row = document.createElement("tr");
                     row.innerHTML = `
-                        <td>${medicine.name}</td>
-                        <td>${medicine.category}</td>
+                        <td>${escapeHtml(medicine.name)}</td>
+                        <td>${escapeHtml(medicine.category)}</td>
                         <td><span class="low-stock-badge">${medicine.stock} left</span></td>
                     `;
                     lowStockBody.appendChild(row);
@@ -267,7 +267,7 @@ function loadAnalytics() {
                 data.best_sellers.forEach(medicine => {
                     const row = document.createElement("tr");
                     row.innerHTML = `
-                        <td>${medicine.name}</td>
+                        <td>${escapeHtml(medicine.name)}</td>
                         <td>${medicine.quantity_sold}</td>
                         <td>₦${medicine.revenue.toLocaleString()}</td>
                     `;

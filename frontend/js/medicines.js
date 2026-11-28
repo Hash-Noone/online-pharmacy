@@ -35,7 +35,7 @@ function loadMedicines() {
                 medicineCard.className = "medicine-card";
 
                 const photoHtml = medicine.image_url
-                    ? `<img class="medicine-photo" src="${medicine.image_url}" alt="${medicine.name}" loading="lazy" onerror="this.outerHTML = '<div class=&quot;medicine-icon&quot;>💊</div>';">`
+                    ? `<img class="medicine-photo" src="${escapeHtml(medicine.image_url)}" alt="${escapeHtml(medicine.name)}" loading="lazy" onerror="this.outerHTML = '<div class=&quot;medicine-icon&quot;>💊</div>';">`
                     : `<div class="medicine-icon">💊</div>`;
 
                 medicineCard.innerHTML = `
@@ -44,15 +44,15 @@ function loadMedicines() {
                     <div class="medicine-info">
 
                         <span class="medicine-category">
-                            ${medicine.category}
+                            ${escapeHtml(medicine.category)}
                         </span>
 
                         <h3>
-                            ${medicine.name}
+                            ${escapeHtml(medicine.name)}
                         </h3>
 
                         <p class="medicine-description">
-                            ${medicine.description}
+                            ${escapeHtml(medicine.description)}
                         </p>
 
                         <p class="medicine-stock">

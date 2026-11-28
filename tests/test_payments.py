@@ -1,0 +1,136 @@
+import hmac
+import json
+from uuid import UUID
+
+import httpx
+import pytest
+
+
+@pytest.fixture
+def paystack(monkeypatch, pharmacy):
+    initializations = []
+    transactions = {}
+
+    def initialize(url, *, headers, json):
+        assert url == "https://api.paystack.co/transaction/initialize"
+        assert headers["Authorization"] == f"Bearer {pharmacy.PAYSTACK_SECRET_KEY}"
+        initializations.append(json)
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"data": {
+            "reference": json["reference"],
+            "authorization_url": "https://checkout.paystack.com/example",
+        }})
+
+    def verify(url, *, headers):
+        assert url.startswith("https://api.paystack.co/transaction/verify/")
+        assert headers["Authorization"] == f"Bearer {pharmacy.PAYSTACK_SECRET_KEY}"
+        reference = url.rsplit("/", 1)[-1]
+        if reference not in transactions:
+            return httpx.Response(404, json={"code": "transaction_not_found"})
+        return httpx.Response(200, json={"data": transactions[reference]})
+
+    monkeypatch.setattr(pharmacy.httpx, "post", initialize)
+    monkeypatch.setattr(pharmacy.httpx, "get", verify)
+    return initializations, transactions
+
+
+@pytest.fixture
+def payment(client, order, paystack):
+    buyer, order = order
+    path = f"/orders/{order['id']}/payment"
+    response = client.post(path, headers=buyer)
+    assert response.status_code == 200, response.text
+    initializations, _ = paystack
+    return buyer, path, initializations[0]
+
+
+def status(client, buyer):
+    return client.get("/customer/orders", headers=buyer).json()[0]
+
+
+def webhook(client, pharmacy, reference, amount, *, signed=True, event="charge.success"):
+    body = json.dumps({"event": event, "data": {"reference": reference, "amount": amount}}).encode()
+    signature = hmac.digest(pharmacy.PAYSTACK_SECRET_KEY.encode(), body, "sha512").hex() if signed else "invalid"
+    return client.post("/payments/paystack/webhook", content=body, headers={"x-paystack-signature": signature})
+
+
+def test_webhook_authenticates_and_reconciles_payment(client, pharmacy, admin, payment, order):
+    buyer, _, attempt = payment
+    reference, amount = attempt["reference"], attempt["amount"]
+    assert webhook(client, pharmacy, reference, amount, signed=False).status_code == 401
+    assert webhook(client, pharmacy, reference, amount + 1).status_code == 400
+    assert webhook(client, pharmacy, "unknown", amount).status_code == 200
+    assert webhook(client, pharmacy, reference, amount, event="another.event").status_code == 200
+    assert status(client, buyer)["payment_status"] == "Pending"
+
+    for _ in range(2):
+        assert webhook(client, pharmacy, reference, amount).status_code == 200
+        assert status(client, buyer)["payment_status"] == "Paid"
+
+    path = f"/admin/orders/{order[1]['id']}/status"
+    for new_status in ("Processing", "Shipped", "Delivered"):
+        response = client.put(path, headers=admin, json={"status": new_status})
+        assert response.status_code == 200
+        assert response.json()["status"] == new_status
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_reinitialization_reconciles_existing_success(client, payment, paystack, pharmacy, order, legacy):
+    buyer, path, attempt = payment
+    initializations, transactions = paystack
+    reference = attempt["reference"]
+    amount = attempt["amount"]
+    if legacy:
+        reference = "order_legacy_reference"
+        order_id = UUID(order[1]["id"])
+        with pharmacy.Session(bind=pharmacy.engine) as db:
+            stored = db.get(pharmacy.models.Order, order_id)
+            stored.payment_reference = reference
+            stored.total_price = 2000.019
+            db.commit()
+        amount = 200001
+    transactions[reference] = {"reference": reference, "amount": amount, "status": "success"}
+
+    response = client.post(path, headers=buyer)
+    assert response.status_code == 400
+    assert len(initializations) == 1
+    order = status(client, buyer)
+    assert order["payment_reference"] == reference
+    assert order["payment_status"] == "Paid"
+
+
+def test_reinitialization_replaces_only_failed_attempts(client, payment, paystack):
+    buyer, path, attempt = payment
+    initializations, transactions = paystack
+    reference = attempt["reference"]
+    transactions[reference] = {"reference": reference, "amount": attempt["amount"], "status": "ongoing"}
+
+    assert client.post(path, headers=buyer).status_code == 409
+    assert len(initializations) == 1
+    assert status(client, buyer)["payment_reference"] == reference
+
+    transactions[reference]["status"] = "failed"
+    response = client.post(path, headers=buyer)
+    assert response.status_code == 200
+    assert len(initializations) == 2
+    assert response.json()["reference"] != reference
+    assert status(client, buyer)["payment_reference"] == response.json()["reference"]
+
+
+def test_verify_checks_customer_and_reference_before_recording_failure(client, customer, payment, paystack):
+    buyer, path, attempt = payment
+    _, transactions = paystack
+    reference = attempt["reference"]
+    transactions[reference] = {"reference": reference, "amount": attempt["amount"], "status": "failed"}
+    verify = f"{path}/verify"
+
+    assert client.post(verify, headers=customer("somebody-else"), params={"reference": reference}).status_code == 403
+    assert client.post(verify, headers=buyer, params={"reference": "other-reference"}).status_code == 400
+    assert status(client, buyer)["payment_status"] == "Pending"
+
+    transactions[reference]["reference"] = "other-reference"
+    assert client.post(verify, headers=buyer, params={"reference": reference}).status_code == 400
+    assert status(client, buyer)["payment_status"] == "Pending"
+
+    transactions[reference]["reference"] = reference
+    assert client.post(verify, headers=buyer, params={"reference": reference}).status_code == 200
+    assert status(client, buyer)["payment_status"] == "Failed"

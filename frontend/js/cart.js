@@ -66,7 +66,7 @@ function renderCart(data) {
         row.className = "cart-item";
         row.innerHTML = `
             <div class="cart-item-info">
-                <h3>${item.name}</h3>
+                <h3>${escapeHtml(item.name)}</h3>
                 <p>₦${item.price.toLocaleString()} each</p>
             </div>
 
