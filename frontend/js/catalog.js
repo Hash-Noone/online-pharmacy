@@ -14,7 +14,7 @@
         let visible = 0;
 
         cards.forEach(card => {
-            const cardCategory = card.querySelector(".medicine-category").textContent.trim();
+            const cardCategory = card.querySelector(".medicine-category").textContent.trim().toLocaleLowerCase();
             const searchable = [...card.querySelectorAll("h3, .medicine-description, .medicine-category")]
                 .map(element => element.textContent).join(" ").toLocaleLowerCase();
             const matches = searchable.includes(query) && (!category.value || cardCategory === category.value);
@@ -33,13 +33,17 @@
     function syncCatalog() {
         const cards = [...list.querySelectorAll(".medicine-card")];
         const selected = category.value;
-        const categories = [...new Set(cards.map(card =>
-            card.querySelector(".medicine-category").textContent.trim()
-        ).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        const categories = new Map();
+        cards.forEach(card => {
+            const label = card.querySelector(".medicine-category").textContent.trim();
+            const value = label.toLocaleLowerCase();
+            if (value && !categories.has(value)) categories.set(value, label);
+        });
 
         category.replaceChildren(new Option("All categories", ""));
-        categories.forEach(value => category.add(new Option(value, value)));
-        category.value = categories.includes(selected) ? selected : "";
+        [...categories.entries()].sort((a, b) => a[1].localeCompare(b[1]))
+            .forEach(([value, label]) => category.add(new Option(label, value)));
+        category.value = categories.has(selected) ? selected : "";
         filters.hidden = cards.length === 0;
         applyFilters();
     }
