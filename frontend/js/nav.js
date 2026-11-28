@@ -156,7 +156,12 @@ function addMobileMenuButton(nav, navLinks) {
             button.focus();
         }
     });
-    window.matchMedia("(max-width: 800px)").addEventListener("change", closeMenu);
+    const mobileQuery = window.matchMedia("(max-width: 800px)");
+    if (typeof mobileQuery.addEventListener === "function") {
+        mobileQuery.addEventListener("change", closeMenu);
+    } else if (typeof mobileQuery.addListener === "function") {
+        mobileQuery.addListener(closeMenu);
+    }
 }
 
 
