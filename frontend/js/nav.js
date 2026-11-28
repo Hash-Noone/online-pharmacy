@@ -1,6 +1,12 @@
 // PharmaHub navigation
 // Updates the navbar based on the user's login status.
 
+function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[character]);
+}
+
 document.addEventListener("DOMContentLoaded", function () {
     addWhatsAppButton();
 

@@ -1,3 +1,6 @@
+import hmac
+import json
+import logging
 import os
 import uuid
 import httpx
@@ -20,6 +23,7 @@ from app.database import Base, engine, get_db
 from app import models
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 password_hash = PasswordHash.recommended()
 
 # --- SECURITY: secret key and admin credentials come from the environment ---
@@ -39,6 +43,7 @@ if not PAYSTACK_SECRET_KEY:
         "PAYSTACK_SECRET_KEY is not set. Add your Paystack secret key "
         "(sk_test_... or sk_live_...) to your .env file."
     )
+PAYSTACK_WEBHOOK_MAX_BYTES = 64 * 1024
 
 # Set this to your real deployed URL (e.g. https://pharmahub.onrender.com) once
 # you have one. If unset, we fall back to request.base_url, which is only
@@ -377,6 +382,158 @@ def order_to_schema(order: models.Order) -> Order:
     )
 
 
+def locked_order(db: Session, order_id: uuid.UUID) -> models.Order | None:
+    return db.get(models.Order, order_id, with_for_update=True)
+
+
+def payment_amount(order: models.Order) -> int:
+    if order.payment_reference and order.payment_reference.startswith("order_"):
+        return int(order.total_price * 100)
+    return round(order.total_price * 100)
+
+
+def refund_amount_matches(order: models.Order, amount: object) -> bool:
+    try:
+        return int(str(amount)) == payment_amount(order)
+    except ValueError:
+        return False
+
+
+def check_payment_transaction(order: models.Order, transaction: dict):
+    if transaction.get("reference") != order.payment_reference:
+        raise HTTPException(status_code=400, detail="Payment reference does not match order")
+    if transaction.get("amount") != payment_amount(order):
+        raise HTTPException(status_code=400, detail="Payment amount does not match order amount")
+
+
+def fetch_paystack_transaction(reference: str) -> dict | None:
+    try:
+        response = httpx.get(
+            f"https://api.paystack.co/transaction/verify/{reference}",
+            headers={"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"},
+        )
+        payload = response.json()
+    except (httpx.RequestError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="Could not verify payment") from exc
+
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=502, detail="Could not verify payment")
+    if response.status_code == 404 or (
+        response.status_code == 400 and payload.get("code") == "transaction_not_found"
+    ):
+        return None
+    if response.status_code != 200 or not isinstance(payload.get("data"), dict):
+        raise HTTPException(status_code=502, detail="Could not verify payment")
+    return payload["data"]
+
+
+def paystack_refund_data(response: httpx.Response):
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict) or payload.get("status") is not True:
+        raise ValueError("Paystack did not return refund details")
+    return payload.get("data")
+
+
+def refund_matches_transaction(refund: dict, reference: str | None, transaction_id: int | str | None) -> bool:
+    original = refund.get("transaction")
+    original_reference = refund.get("transaction_reference")
+    original_id = refund.get("transaction_id")
+    if isinstance(original, dict):
+        original_reference = original_reference or original.get("reference")
+        original_id = original_id or original.get("id")
+    else:
+        original_id = original_id or original
+    return (
+        reference is not None and reference in (original_reference, original)
+        or transaction_id is not None and original_id is not None and str(original_id) == str(transaction_id)
+    )
+
+
+def request_paystack_refund(order: models.Order, transaction_id: int | str | None) -> bool:
+    url = "https://api.paystack.co/refund"
+    headers = {"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"}
+    if order.payment_status == PaymentStatus.PAID.value:
+        refunds = paystack_refund_data(httpx.get(
+            url, headers=headers, params={"reference": order.payment_reference},
+        ))
+        if not isinstance(refunds, list) or not all(isinstance(refund, dict) for refund in refunds):
+            raise ValueError("Paystack did not return a refund list")
+        refunds = [
+            refund for refund in refunds
+            if refund.get("status") in ("pending", "processing", "processed")
+            and refund_matches_transaction(refund, order.payment_reference, transaction_id)
+        ]
+        if refunds:
+            return any(
+                refund.get("status") == "processed" and refund_amount_matches(order, refund.get("amount"))
+                for refund in refunds
+            )
+
+    refund = paystack_refund_data(httpx.post(
+        url, headers=headers,
+        json={"transaction": order.payment_reference},
+    ))
+    if not isinstance(refund, dict) or not isinstance(refund.get("status"), str):
+        raise ValueError("Paystack did not return refund details")
+    return refund["status"] == "processed"
+
+
+def record_successful_payment(
+    db: Session, order: models.Order, *,
+    transaction_id: int | str | None = None, retry_on_refund_failure: bool = False,
+):
+    if order.payment_status == PaymentStatus.REFUNDED.value:
+        return
+
+    payment_status = PaymentStatus.PAID
+    refund_error = None
+    if order.status == OrderStatus.CANCELLED.value:
+        try:
+            if request_paystack_refund(order, transaction_id):
+                payment_status = PaymentStatus.REFUNDED
+        except (httpx.HTTPError, ValueError) as exc:
+            refund_error = exc
+            logger.warning("Could not refund late Paystack payment for cancelled order %s", order.id)
+
+    if order.payment_status != payment_status.value:
+        order.payment_status = payment_status.value
+        db.commit()
+    if refund_error is not None and retry_on_refund_failure:
+        raise HTTPException(status_code=502, detail="Could not submit Paystack refund") from refund_error
+
+
+async def paystack_event(request: Request) -> dict:
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            size = int(content_length)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length") from exc
+        if size < 0:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length")
+        if size > PAYSTACK_WEBHOOK_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Paystack event is too large")
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > PAYSTACK_WEBHOOK_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Paystack event is too large")
+        body.extend(chunk)
+
+    signature = request.headers.get("x-paystack-signature", "")
+    expected = hmac.digest(PAYSTACK_SECRET_KEY.encode(), body, "sha512").hex()
+    if not hmac.compare_digest(signature.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Invalid Paystack signature")
+    try:
+        payload = json.loads(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid Paystack event") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid Paystack event")
+    return payload
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -583,7 +740,7 @@ def add_to_cart(
     current_customer: models.Customer = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ):
-    medicine = db.get(models.Medicine, item.medicine_id)
+    medicine = db.get(models.Medicine, item.medicine_id, with_for_update={"read": True, "key_share": True})
     if not medicine:
         raise HTTPException(status_code=404, detail="Medicine not found")
 
@@ -617,15 +774,25 @@ def checkout(
     current_customer: models.Customer = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ):
+    db.get(models.Customer, current_customer.id, with_for_update={"key_share": True})
     cart_items = db.query(models.CartItem).filter(models.CartItem.customer_id == current_customer.id).all()
     if not cart_items:
         raise HTTPException(status_code=400, detail="Cart is empty")
 
+    medicines = {
+        medicine.id: medicine
+        for medicine in db.query(models.Medicine)
+        .filter(models.Medicine.id.in_([item.medicine_id for item in cart_items]))
+        .order_by(models.Medicine.id)
+        .with_for_update()
+    }
     order_items_data = []
     subtotal = 0.0
 
     for cart_item in cart_items:
-        medicine = cart_item.medicine
+        medicine = medicines.get(cart_item.medicine_id)
+        if not medicine:
+            raise HTTPException(status_code=409, detail="A medicine in your cart is no longer available")
         quantity = cart_item.quantity
 
         if medicine.stock < quantity:
@@ -658,7 +825,7 @@ def checkout(
     db.add(order)
 
     for cart_item in cart_items:
-        cart_item.medicine.stock -= cart_item.quantity
+        medicines[cart_item.medicine_id].stock -= cart_item.quantity
         db.delete(cart_item)
 
     db.commit()
@@ -727,23 +894,36 @@ def register_customer(customer: Customer, db: Session = Depends(get_db)):
 
 
 @app.post("/orders/{order_id}/payment")
-async def process_payment(
+def process_payment(
     order_id: uuid.UUID,
     request: Request,
     current_customer: models.Customer = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ):
-    order = db.get(models.Order, order_id)
+    order = locked_order(db, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     if order.customer_id != current_customer.id:
         raise HTTPException(status_code=403, detail="Not authorized to pay for this order")
-    if order.payment_status != PaymentStatus.PENDING.value:
+    if order.payment_status not in (PaymentStatus.PENDING.value, PaymentStatus.FAILED.value):
         raise HTTPException(status_code=400, detail="Payment has already been processed")
 
-    reference = f"order_{order_id}_{uuid.uuid4().hex}"
+    if order.payment_reference:
+        transaction = fetch_paystack_transaction(order.payment_reference)
+        if transaction is not None:
+            check_payment_transaction(order, transaction)
+            if transaction.get("status") == "success":
+                record_successful_payment(db, order, transaction_id=transaction.get("id"))
+                raise HTTPException(status_code=400, detail="Payment has already been processed")
+            if transaction.get("status") not in ("abandoned", "failed"):
+                raise HTTPException(status_code=409, detail="A payment for this order is still in progress")
+
+    if order.status == OrderStatus.CANCELLED.value:
+        raise HTTPException(status_code=400, detail="Cancelled orders cannot be paid")
+
+    reference = f"order-{order_id}-{uuid.uuid4().hex}"
     order.payment_reference = reference
-    db.commit()
+    order.payment_status = PaymentStatus.PENDING.value
 
     # Paystack redirects the shopper here after they pay, appending its own
     # ?reference=...&trxref=... query params — we tack on order_id ourselves
@@ -751,69 +931,110 @@ async def process_payment(
     base_url = PUBLIC_BASE_URL.rstrip("/") if PUBLIC_BASE_URL else str(request.base_url).rstrip("/")
     callback_url = f"{base_url}/frontend/payment-callback.html?order_id={order_id}"
 
-    async with httpx.AsyncClient() as client:
-        response = await client.post(
+    try:
+        response = httpx.post(
             "https://api.paystack.co/transaction/initialize",
             headers={"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}", "Content-Type": "application/json"},
             json={
                 "email": current_customer.email,
-                "amount": int(order.total_price * 100),
+                "amount": payment_amount(order),
                 "reference": reference,
                 "callback_url": callback_url,
             },
         )
+        response.raise_for_status()
+        payment_data = response.json()["data"]
+        authorization_url = payment_data["authorization_url"]
+        if payment_data["reference"] != reference or not isinstance(authorization_url, str):
+            raise ValueError
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=502, detail="Could not initialize payment") from exc
+    finally:
+        db.commit()
 
-    if response.status_code != 200:
-        raise HTTPException(status_code=400, detail="Could not initialize payment")
-
-    payment_data = response.json()
     return {
         "message": "Payment initialized",
-        "authorization_url": payment_data["data"]["authorization_url"],
-        "reference": payment_data["data"]["reference"],
+        "authorization_url": authorization_url,
+        "reference": reference,
     }
 
 
 @app.post("/orders/{order_id}/payment/verify")
-async def verify_payment(
+def verify_payment(
     order_id: uuid.UUID,
     reference: str,
     current_customer: models.Customer = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ):
-    order = db.get(models.Order, order_id)
+    order = locked_order(db, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     if order.customer_id != current_customer.id:
         raise HTTPException(status_code=403, detail="Not authorized to verify payment for this order")
 
-    async with httpx.AsyncClient() as client:
-        response = await client.get(
-            f"https://api.paystack.co/transaction/verify/{reference}",
-            headers={"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"},
-        )
+    if reference != order.payment_reference:
+        raise HTTPException(status_code=400, detail="Payment reference does not match order")
+    already_paid = order.payment_status == PaymentStatus.PAID.value
+    if already_paid and order.status != OrderStatus.CANCELLED.value:
+        return {"message": "Payment verified successfully", "order": order_to_schema(order)}
+    if order.payment_status == PaymentStatus.REFUNDED.value:
+        raise HTTPException(status_code=400, detail="Payment has already been refunded")
 
-    if response.status_code != 200:
+    transaction = fetch_paystack_transaction(reference)
+    if transaction is None:
         raise HTTPException(status_code=400, detail="Could not verify payment")
 
-    transaction = response.json()["data"]
-    expected_amount = int(order.total_price * 100)
-
-    if transaction["status"] != "success":
-        order.payment_status = PaymentStatus.FAILED.value
-        db.commit()
+    check_payment_transaction(order, transaction)
+    if not already_paid and transaction.get("status") != "success":
+        if transaction.get("status") in ("abandoned", "failed"):
+            order.payment_status = PaymentStatus.FAILED.value
+            db.commit()
         return {"message": "Payment verification failed"}
 
-    if transaction["amount"] < expected_amount:
-        raise HTTPException(status_code=400, detail="Payment amount does not match order amount")
-
-    if transaction["reference"] != order.payment_reference:
-        raise HTTPException(status_code=400, detail="Payment reference does not match order")
-
-    order.payment_status = PaymentStatus.PAID.value
-    db.commit()
+    record_successful_payment(db, order, transaction_id=transaction.get("id"))
 
     return {"message": "Payment verified successfully", "order": order_to_schema(order)}
+
+
+@app.post("/payments/paystack/webhook")
+def paystack_webhook(event: dict = Depends(paystack_event), db: Session = Depends(get_db)):
+    event_type = event.get("event")
+    if event_type not in ("charge.success", "refund.processed", "refund.failed"):
+        return {"message": "Event ignored"}
+
+    transaction = event.get("data")
+    if not isinstance(transaction, dict):
+        raise HTTPException(status_code=400, detail="Invalid Paystack event")
+    if event_type == "charge.success":
+        reference = transaction.get("reference")
+    else:
+        refund_payment = transaction.get("transaction")
+        reference = transaction.get("transaction_reference")
+        if reference is None and isinstance(refund_payment, dict):
+            reference = refund_payment.get("reference")
+    if not isinstance(reference, str):
+        raise HTTPException(status_code=400, detail="Invalid Paystack event")
+
+    order = db.query(models.Order).filter(
+        models.Order.payment_reference == reference,
+    ).with_for_update().first()
+    if not order:
+        return {"message": "Event ignored"}
+
+    if event_type == "charge.success":
+        check_payment_transaction(order, transaction)
+        record_successful_payment(db, order, transaction_id=transaction.get("id"), retry_on_refund_failure=True)
+    elif order.status == OrderStatus.CANCELLED.value and order.payment_status != PaymentStatus.REFUNDED.value:
+        if "amount" in transaction and not refund_amount_matches(order, transaction["amount"]):
+            return {"message": "Event ignored"}
+        if event_type == "refund.processed":
+            order.payment_status = PaymentStatus.REFUNDED.value
+        else:
+            logger.warning("Paystack reported a failed refund for cancelled order %s", order.id)
+            order.payment_status = PaymentStatus.PAID.value
+        db.commit()
+
+    return {"message": "Event received"}
 
 
 @app.put("/medicines/{medicine_id}", response_model=MedicineResponse)
@@ -869,7 +1090,7 @@ def update_order_status(
     current_admin: models.Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    order = db.get(models.Order, order_id)
+    order = locked_order(db, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
@@ -891,6 +1112,14 @@ def update_order_status(
             detail=f"{current_status} orders cannot transition to {new_status}",
         )
 
+    if new_status == OrderStatus.CANCELLED.value:
+        for item in sorted(order.items, key=lambda item: item.medicine_id):
+            db.query(models.Medicine).filter(models.Medicine.id == item.medicine_id).update(
+                {models.Medicine.stock: models.Medicine.stock + item.quantity}
+            )
+    elif order.payment_status != PaymentStatus.PAID.value:
+        raise HTTPException(status_code=400, detail="Order must be paid before it can be fulfilled")
+
     order.status = new_status
     db.commit()
     db.refresh(order)
@@ -899,10 +1128,14 @@ def update_order_status(
 
 @app.delete("/medicines/{medicine_id}", response_model=MedicineResponse)
 def delete_medicine(medicine_id: int, current_admin: models.Admin = Depends(get_current_admin), db: Session = Depends(get_db)):
-    medicine = db.get(models.Medicine, medicine_id)
+    medicine = db.get(models.Medicine, medicine_id, with_for_update=True)
     if not medicine:
         raise HTTPException(status_code=404, detail="Medicine not found")
+    if db.query(models.OrderItem.id).filter(models.OrderItem.medicine_id == medicine_id).first():
+        raise HTTPException(status_code=409, detail="This medicine cannot be deleted because it appears in an order")
+
     deleted_medicine = MedicineResponse.model_validate(medicine)
+    db.query(models.CartItem).filter(models.CartItem.medicine_id == medicine_id).delete()
     db.delete(medicine)
     db.commit()
     return deleted_medicine
