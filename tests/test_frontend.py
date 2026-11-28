@@ -70,3 +70,7 @@ def test_frontend_renders_database_strings_as_text(page, role, expected):
         images = [attrs for tag, attrs in RenderedHTML(html[0]).tags if tag == "img"]
         assert images[0]["src"] == image_url
         assert images[0]["alt"] == strings["name"]
+    if page == "cart":
+        inputs = [attrs for tag, attrs in RenderedHTML(html[0]).tags if tag == "input"]
+        assert inputs[0]["class"] == "cart-quantity-input"
+        assert inputs[0]["aria-label"] == "Quantity"

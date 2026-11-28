@@ -76,6 +76,7 @@ function renderCart(data) {
                     min="1"
                     value="${item.quantity}"
                     class="cart-quantity-input"
+                    aria-label="Quantity"
                     data-id="${item.medicine_id}"
                 >
                 <strong>₦${item.total_price.toLocaleString()}</strong>
