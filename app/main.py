@@ -463,7 +463,8 @@ def request_paystack_refund(order: models.Order, transaction_id: int | str | Non
             raise ValueError("Paystack did not return a refund list")
         refunds = [
             refund for refund in refunds
-            if refund_matches_transaction(refund, order.payment_reference, transaction_id)
+            if refund.get("status") in ("pending", "processing", "processed")
+            and refund_matches_transaction(refund, order.payment_reference, transaction_id)
         ]
         if refunds:
             return any(

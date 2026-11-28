@@ -257,7 +257,8 @@ def test_signed_refund_events_reconcile_cancelled_order(
 
 
 @pytest.mark.parametrize("refund_status, related", [
-    ("pending", True), ("processed", True), ("processed", False), (None, False),
+    ("pending", True), ("processing", True), ("processed", True),
+    ("failed", True), ("reversed", True), ("processed", False), (None, False),
 ])
 def test_webhook_retries_after_refund_timeout_without_creating_a_second_refund(
     client, admin, payment, pharmacy, monkeypatch, refund_status, related,
@@ -303,6 +304,7 @@ def test_webhook_retries_after_refund_timeout_without_creating_a_second_refund(
     assert send_paystack_event(client, pharmacy, "charge.success", charge).status_code == 502
     assert status(client, buyer)["payment_status"] == "Paid"
     assert send_paystack_event(client, pharmacy, "charge.success", charge).status_code == 200
-    assert requests == (["POST", "GET"] if related else ["POST", "GET", "POST"])
+    blocks_retry = related and refund_status in ("pending", "processing", "processed")
+    assert requests == (["POST", "GET"] if blocks_retry else ["POST", "GET", "POST"])
     expected_status = "Refunded" if related and refund_status == "processed" else "Paid"
     assert status(client, buyer)["payment_status"] == expected_status
