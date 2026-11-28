@@ -436,7 +436,11 @@ def record_successful_payment(db: Session, order: models.Order):
             payload = response.json()
             if not isinstance(payload, dict) or payload.get("status") is not True:
                 raise ValueError("Paystack did not accept the refund")
-            payment_status = PaymentStatus.REFUNDED
+            refund = payload.get("data")
+            if not isinstance(refund, dict):
+                raise ValueError("Paystack did not return refund details")
+            if refund.get("status") == "processed":
+                payment_status = PaymentStatus.REFUNDED
         except (httpx.HTTPError, ValueError):
             logger.warning("Could not refund late Paystack payment for cancelled order %s", order.id)
 
@@ -940,21 +944,41 @@ def verify_payment(
 
 @app.post("/payments/paystack/webhook")
 def paystack_webhook(event: dict = Depends(paystack_event), db: Session = Depends(get_db)):
-    if event.get("event") != "charge.success":
+    event_type = event.get("event")
+    if event_type not in ("charge.success", "refund.processed", "refund.failed"):
         return {"message": "Event ignored"}
 
     transaction = event.get("data")
-    if not isinstance(transaction, dict) or not isinstance(transaction.get("reference"), str):
+    if not isinstance(transaction, dict):
+        raise HTTPException(status_code=400, detail="Invalid Paystack event")
+    if event_type == "charge.success":
+        reference = transaction.get("reference")
+    else:
+        refund_payment = transaction.get("transaction")
+        reference = transaction.get("transaction_reference")
+        if reference is None and isinstance(refund_payment, dict):
+            reference = refund_payment.get("reference")
+    if not isinstance(reference, str):
         raise HTTPException(status_code=400, detail="Invalid Paystack event")
 
     order = db.query(models.Order).filter(
-        models.Order.payment_reference == transaction["reference"],
+        models.Order.payment_reference == reference,
     ).with_for_update().first()
     if not order:
         return {"message": "Event ignored"}
 
-    check_payment_transaction(order, transaction)
-    record_successful_payment(db, order)
+    if event_type == "charge.success":
+        check_payment_transaction(order, transaction)
+        record_successful_payment(db, order)
+    elif order.status == OrderStatus.CANCELLED.value and order.payment_status != PaymentStatus.REFUNDED.value:
+        if "amount" in transaction and transaction["amount"] != payment_amount(order):
+            return {"message": "Event ignored"}
+        if event_type == "refund.processed":
+            order.payment_status = PaymentStatus.REFUNDED.value
+        else:
+            logger.warning("Paystack reported a failed refund for cancelled order %s", order.id)
+            order.payment_status = PaymentStatus.PAID.value
+        db.commit()
 
     return {"message": "Event received"}
 

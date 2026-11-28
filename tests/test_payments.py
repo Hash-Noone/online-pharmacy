@@ -49,7 +49,11 @@ def status(client, buyer):
 
 
 def webhook(client, pharmacy, reference, amount, *, signed=True, event="charge.success"):
-    body = json.dumps({"event": event, "data": {"reference": reference, "amount": amount}}).encode()
+    return send_paystack_event(client, pharmacy, event, {"reference": reference, "amount": amount}, signed=signed)
+
+
+def send_paystack_event(client, pharmacy, event, data, *, signed=True):
+    body = json.dumps({"event": event, "data": data}).encode()
     signature = hmac.digest(pharmacy.PAYSTACK_SECRET_KEY.encode(), body, "sha512").hex() if signed else "invalid"
     return client.post("/payments/paystack/webhook", content=body, headers={"x-paystack-signature": signature})
 
@@ -166,15 +170,16 @@ def test_verify_checks_customer_and_reference_before_recording_failure(client, c
 
 
 @pytest.mark.parametrize("source", ["webhook", "verify"])
-@pytest.mark.parametrize("refund_succeeds", [True, False])
+@pytest.mark.parametrize("refund_status", ["processed", "pending", "error"])
 def test_late_charge_on_cancelled_order(
-    source, refund_succeeds, client, admin, payment, paystack, pharmacy, medicine, monkeypatch, caplog,
+    source, refund_status, client, admin, payment, paystack, pharmacy, medicine, monkeypatch, caplog,
 ):
     buyer, path, attempt = payment
     reference, amount = attempt["reference"], attempt["amount"]
     _, transactions = paystack
     transactions[reference] = {"status": "success", "reference": reference, "amount": amount}
     refunds = []
+    refund_succeeds = refund_status != "error"
 
     def refund(url, *, headers, json):
         assert url == "https://api.paystack.co/refund"
@@ -183,7 +188,7 @@ def test_late_charge_on_cancelled_order(
         return httpx.Response(
             200 if refund_succeeds else 502,
             request=httpx.Request("POST", url),
-            json={"status": refund_succeeds},
+            json={"status": refund_succeeds, "data": {"status": refund_status}},
         )
 
     monkeypatch.setattr(pharmacy.httpx, "post", refund)
@@ -200,12 +205,47 @@ def test_late_charge_on_cancelled_order(
 
     order = client.get(f"/orders/{order_id}", headers=admin).json()
     assert order["status"] == "Cancelled"
-    assert order["payment_status"] == ("Refunded" if refund_succeeds else "Paid")
+    assert order["payment_status"] == ("Refunded" if refund_status == "processed" else "Paid")
     assert client.get(f"/medicines/{medicine['id']}").json()["stock"] == medicine["stock"]
     assert client.put(status_path, headers=admin, json={"status": "Processing"}).status_code == 400
 
-    if refund_succeeds:
+    if refund_status == "processed":
         assert webhook(client, pharmacy, reference, amount).status_code == 200
         assert refunds == [{"transaction": reference}]
-    else:
+    elif refund_status == "error":
         assert f"Could not refund late Paystack payment for cancelled order {order_id}" in caplog.text
+
+
+def test_signed_refund_events_reconcile_cancelled_order(
+    client, admin, payment, pharmacy, monkeypatch, caplog,
+):
+    buyer, _, attempt = payment
+    reference, amount = attempt["reference"], attempt["amount"]
+    order_id = status(client, buyer)["id"]
+    assert client.put(
+        f"/admin/orders/{order_id}/status", headers=admin, json={"status": "Cancelled"},
+    ).status_code == 200
+
+    def queue_refund(url, **kwargs):
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "status": True, "data": {"status": "pending"},
+        })
+
+    monkeypatch.setattr(pharmacy.httpx, "post", queue_refund)
+    assert webhook(client, pharmacy, reference, amount).status_code == 200
+
+    def refund_event(event, data, **kwargs):
+        return send_paystack_event(client, pharmacy, event, {"amount": amount, **data}, **kwargs)
+
+    details = {"transaction_reference": reference}
+    assert refund_event("refund.processed", details, signed=False).status_code == 401
+    assert refund_event("refund.processed", {"transaction_reference": "unknown"}).status_code == 200
+    assert refund_event("refund.processed", {**details, "amount": amount - 1}).status_code == 200
+    assert refund_event("refund.failed", details).status_code == 200
+    assert f"Paystack reported a failed refund for cancelled order {order_id}" in caplog.text
+    assert status(client, buyer)["payment_status"] == "Paid"
+
+    assert refund_event("refund.processed", {"transaction": {"reference": reference}}).status_code == 200
+    assert refund_event("refund.failed", details).status_code == 200
+    assert status(client, buyer)["status"] == "Cancelled"
+    assert status(client, buyer)["payment_status"] == "Refunded"
