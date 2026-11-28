@@ -180,7 +180,7 @@ function loadOrders() {
                     <td>${escapeHtml(order.payment_status)}</td>
                     <td>
                         ${options
-                            ? `<select class="order-status-select" data-id="${escapeHtml(order.id)}">
+                            ? `<select class="order-status-select" aria-label="Order status" data-id="${escapeHtml(order.id)}">
                                    <option value="">Change status…</option>
                                    ${options}
                                </select>`
