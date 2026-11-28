@@ -420,33 +420,51 @@ def fetch_paystack_transaction(reference: str) -> dict | None:
     return payload["data"]
 
 
-def record_successful_payment(db: Session, order: models.Order):
+def request_paystack_refund(order: models.Order) -> str:
+    reference = f"refund-{order.id}"
+    url = "https://api.paystack.co/refund"
+    headers = {"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"}
+    response = httpx.post(
+        url, headers=headers,
+        json={"transaction": order.payment_reference, "reference": reference},
+    )
+    existing_refund = response.status_code == 409
+    if existing_refund:
+        response = httpx.get(url, headers=headers, params={"reference": reference})
+    response.raise_for_status()
+
+    payload = response.json()
+    if not isinstance(payload, dict) or payload.get("status") is not True:
+        raise ValueError("Paystack did not accept the refund")
+    refund = payload.get("data")
+    if existing_refund:
+        refund = refund[0] if isinstance(refund, list) and len(refund) == 1 else None
+    if not isinstance(refund, dict) or not isinstance(refund.get("status"), str):
+        raise ValueError("Paystack did not return refund details")
+    if refund.get("reference", reference) != reference:
+        raise ValueError("Paystack returned a different refund")
+    return refund["status"]
+
+
+def record_successful_payment(db: Session, order: models.Order, *, retry_on_refund_failure: bool = False):
     if order.payment_status == PaymentStatus.REFUNDED.value:
         return
 
     payment_status = PaymentStatus.PAID
+    refund_error = None
     if order.status == OrderStatus.CANCELLED.value:
         try:
-            response = httpx.post(
-                "https://api.paystack.co/refund",
-                headers={"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"},
-                json={"transaction": order.payment_reference},
-            )
-            response.raise_for_status()
-            payload = response.json()
-            if not isinstance(payload, dict) or payload.get("status") is not True:
-                raise ValueError("Paystack did not accept the refund")
-            refund = payload.get("data")
-            if not isinstance(refund, dict):
-                raise ValueError("Paystack did not return refund details")
-            if refund.get("status") == "processed":
+            if request_paystack_refund(order) == "processed":
                 payment_status = PaymentStatus.REFUNDED
-        except (httpx.HTTPError, ValueError):
+        except (httpx.HTTPError, ValueError) as exc:
+            refund_error = exc
             logger.warning("Could not refund late Paystack payment for cancelled order %s", order.id)
 
     if order.payment_status != payment_status.value:
         order.payment_status = payment_status.value
         db.commit()
+    if refund_error is not None and retry_on_refund_failure:
+        raise HTTPException(status_code=502, detail="Could not submit Paystack refund") from refund_error
 
 
 async def paystack_event(request: Request) -> dict:
@@ -969,7 +987,7 @@ def paystack_webhook(event: dict = Depends(paystack_event), db: Session = Depend
 
     if event_type == "charge.success":
         check_payment_transaction(order, transaction)
-        record_successful_payment(db, order)
+        record_successful_payment(db, order, retry_on_refund_failure=True)
     elif order.status == OrderStatus.CANCELLED.value and order.payment_status != PaymentStatus.REFUNDED.value:
         if "amount" in transaction and transaction["amount"] != payment_amount(order):
             return {"message": "Event ignored"}
