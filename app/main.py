@@ -1,5 +1,6 @@
 import hmac
 import json
+import logging
 import os
 import uuid
 import httpx
@@ -22,6 +23,7 @@ from app.database import Base, engine, get_db
 from app import models
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 password_hash = PasswordHash.recommended()
 
 # --- SECURITY: secret key and admin credentials come from the environment ---
@@ -416,6 +418,31 @@ def fetch_paystack_transaction(reference: str) -> dict | None:
     if response.status_code != 200 or not isinstance(payload.get("data"), dict):
         raise HTTPException(status_code=502, detail="Could not verify payment")
     return payload["data"]
+
+
+def record_successful_payment(db: Session, order: models.Order):
+    if order.payment_status == PaymentStatus.REFUNDED.value:
+        return
+
+    payment_status = PaymentStatus.PAID
+    if order.status == OrderStatus.CANCELLED.value:
+        try:
+            response = httpx.post(
+                "https://api.paystack.co/refund",
+                headers={"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"},
+                json={"transaction": order.payment_reference},
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict) or payload.get("status") is not True:
+                raise ValueError("Paystack did not accept the refund")
+            payment_status = PaymentStatus.REFUNDED
+        except (httpx.HTTPError, ValueError):
+            logger.warning("Could not refund late Paystack payment for cancelled order %s", order.id)
+
+    if order.payment_status != payment_status.value:
+        order.payment_status = payment_status.value
+        db.commit()
 
 
 async def paystack_event(request: Request) -> dict:
@@ -828,8 +855,7 @@ def process_payment(
         if transaction is not None:
             check_payment_transaction(order, transaction)
             if transaction.get("status") == "success":
-                order.payment_status = PaymentStatus.PAID.value
-                db.commit()
+                record_successful_payment(db, order)
                 raise HTTPException(status_code=400, detail="Payment has already been processed")
             if transaction.get("status") not in ("abandoned", "failed"):
                 raise HTTPException(status_code=409, detail="A payment for this order is still in progress")
@@ -891,6 +917,7 @@ def verify_payment(
     if reference != order.payment_reference:
         raise HTTPException(status_code=400, detail="Payment reference does not match order")
     if order.payment_status == PaymentStatus.PAID.value:
+        record_successful_payment(db, order)
         return {"message": "Payment verified successfully", "order": order_to_schema(order)}
     if order.payment_status == PaymentStatus.REFUNDED.value:
         raise HTTPException(status_code=400, detail="Payment has already been refunded")
@@ -906,8 +933,7 @@ def verify_payment(
             db.commit()
         return {"message": "Payment verification failed"}
 
-    order.payment_status = PaymentStatus.PAID.value
-    db.commit()
+    record_successful_payment(db, order)
 
     return {"message": "Payment verified successfully", "order": order_to_schema(order)}
 
@@ -928,9 +954,7 @@ def paystack_webhook(event: dict = Depends(paystack_event), db: Session = Depend
         return {"message": "Event ignored"}
 
     check_payment_transaction(order, transaction)
-    if order.payment_status in (PaymentStatus.PENDING.value, PaymentStatus.FAILED.value):
-        order.payment_status = PaymentStatus.PAID.value
-        db.commit()
+    record_successful_payment(db, order)
 
     return {"message": "Event received"}
 

@@ -163,3 +163,49 @@ def test_verify_checks_customer_and_reference_before_recording_failure(client, c
     transactions[reference]["reference"] = reference
     assert client.post(verify, headers=buyer, params={"reference": reference}).status_code == 200
     assert status(client, buyer)["payment_status"] == "Failed"
+
+
+@pytest.mark.parametrize("source", ["webhook", "verify"])
+@pytest.mark.parametrize("refund_succeeds", [True, False])
+def test_late_charge_on_cancelled_order(
+    source, refund_succeeds, client, admin, payment, paystack, pharmacy, medicine, monkeypatch, caplog,
+):
+    buyer, path, attempt = payment
+    reference, amount = attempt["reference"], attempt["amount"]
+    _, transactions = paystack
+    transactions[reference] = {"status": "success", "reference": reference, "amount": amount}
+    refunds = []
+
+    def refund(url, *, headers, json):
+        assert url == "https://api.paystack.co/refund"
+        assert headers["Authorization"] == f"Bearer {pharmacy.PAYSTACK_SECRET_KEY}"
+        refunds.append(json)
+        return httpx.Response(
+            200 if refund_succeeds else 502,
+            request=httpx.Request("POST", url),
+            json={"status": refund_succeeds},
+        )
+
+    monkeypatch.setattr(pharmacy.httpx, "post", refund)
+    order_id = status(client, buyer)["id"]
+    status_path = f"/admin/orders/{order_id}/status"
+    assert client.put(status_path, headers=admin, json={"status": "Cancelled"}).status_code == 200
+
+    if source == "webhook":
+        response = webhook(client, pharmacy, reference, amount)
+    else:
+        response = client.post(f"{path}/verify", headers=buyer, params={"reference": reference})
+    assert response.status_code == 200, response.text
+    assert refunds == [{"transaction": reference}]
+
+    order = client.get(f"/orders/{order_id}", headers=admin).json()
+    assert order["status"] == "Cancelled"
+    assert order["payment_status"] == ("Refunded" if refund_succeeds else "Paid")
+    assert client.get(f"/medicines/{medicine['id']}").json()["stock"] == medicine["stock"]
+    assert client.put(status_path, headers=admin, json={"status": "Processing"}).status_code == 400
+
+    if refund_succeeds:
+        assert webhook(client, pharmacy, reference, amount).status_code == 200
+        assert refunds == [{"transaction": reference}]
+    else:
+        assert f"Could not refund late Paystack payment for cancelled order {order_id}" in caplog.text
