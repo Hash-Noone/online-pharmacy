@@ -73,25 +73,25 @@ function renderOrders(orders) {
         card.className = "order-card";
 
         const itemsList = order.items
-            .map(item => `<li>${item.quantity} × ${item.name} — ₦${item.total_price.toLocaleString()}</li>`)
+            .map(item => `<li>${item.quantity} × ${escapeHtml(item.name)} — ₦${item.total_price.toLocaleString()}</li>`)
             .join("");
 
         const badgeClass = PAYMENT_BADGE_CLASS[order.payment_status] || "badge-pending";
-        const canPay = order.payment_status === "Pending";
+        const canPay = order.status !== "Cancelled" && ["Pending", "Failed"].includes(order.payment_status);
 
         card.innerHTML = `
             <div class="order-card-header">
                 <div>
-                    <h3 title="Order ${order.id}">Order #${shortOrderId(order.id)}</h3>
-                    <span class="order-status">${order.status}</span>
-                    <span class="order-date">${formatOrderDate(order.created_at)}</span>
+                    <h3 title="Order ${escapeHtml(order.id)}">Order #${escapeHtml(shortOrderId(order.id))}</h3>
+                    <span class="order-status">${escapeHtml(order.status)}</span>
+                    <span class="order-date">${escapeHtml(formatOrderDate(order.created_at))}</span>
                 </div>
-                <span class="payment-badge ${badgeClass}">${order.payment_status}</span>
+                <span class="payment-badge ${badgeClass}">${escapeHtml(order.payment_status)}</span>
             </div>
 
             <ul class="order-items-list">${itemsList}</ul>
 
-            <p class="order-delivery-address">🚚 Delivering to: ${order.delivery_address}</p>
+            <p class="order-delivery-address">🚚 Delivering to: ${escapeHtml(order.delivery_address)}</p>
 
             <div class="cart-summary-row">
                 <span>Subtotal</span>
@@ -108,7 +108,7 @@ function renderOrders(orders) {
 
             <div class="order-card-footer">
                 <strong>Total: ₦${order.total_price.toLocaleString()}</strong>
-                ${canPay ? `<button class="pay-now" data-id="${order.id}">Pay Now</button>` : ""}
+                ${canPay ? `<button class="pay-now" data-id="${escapeHtml(order.id)}">Pay Now</button>` : ""}
             </div>
         `;
 
