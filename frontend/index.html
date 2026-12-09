@@ -15,71 +15,79 @@
 </head>
 
 <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
 
     <header>
-        <nav>
-            <h1>PharmaHub</h1>
+        <nav class="site-nav" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="PharmaHub home"><span class="brand-mark" aria-hidden="true">+</span>Pharma<span>Hub</span></a>
 
-            <div>
+            <div class="nav-links" id="navigation-links">
                 <a href="index.html">Home</a>
                 <a href="medicines.html">Medicines</a>
                 <a href="login.html">Login</a>
-                <a href="cart.html">Cart 🛒</a>
+                <a href="cart.html">Cart</a>
             </div>
         </nav>
     </header>
 
-    <main>
-
-        <section class="hero">
-            <h2>Your Health, Our Priority</h2>
-
-            <p>
-                Find the medicines you need quickly and conveniently.
-            </p>
-
-            <div class="hero-buttons">
-
-            <a href="medicines.html">
-                <button>Browse Medicines</button>
-            </a>
-
-            <a href="register.html" id="create-account-link">
-                <button class="secondary-button">Create Account</button>
-            </a>
-
+    <main class="home-page" id="main-content" tabindex="-1">
+        <section class="hero" aria-labelledby="hero-title">
+            <div class="hero-copy">
+                <p class="eyebrow">A little care goes a long way</p>
+                <h1 id="hero-title">Your health.<br>Our priority.<br><em>Made simple.</em></h1>
+                <p>Everyday essentials, less everyday hassle. Find the medicines and healthcare products you need, all in one place.</p>
+                <div class="hero-buttons">
+                    <a class="button" href="medicines.html">Browse medicines <span aria-hidden="true">&rarr;</span></a>
+                    <a class="button secondary-button" href="register.html" id="create-account-link">Create account</a>
+                </div>
+                <div class="hero-note">Browse. Order. Take care.</div>
+            </div>
+            <div class="hero-visual" aria-hidden="true">
+                <img src="assets/pharmacy-care.svg" alt="" width="560" height="480" fetchpriority="high">
+                <div class="care-note"><strong>Care, in your corner.</strong>Essentials for your everyday wellbeing</div>
             </div>
         </section>
 
-        <section class="features">
-
-            <div class="feature">
-                <h3>💊 Quality Medicines</h3>
-                <p>
-                    Browse our selection of medicines and healthcare products.
-                </p>
+        <section class="features" aria-labelledby="features-title">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">Thoughtfully simple</p>
+                    <h2 id="features-title">A better way to take care.</h2>
+                </div>
+                <a class="text-link" href="medicines.html">Explore medicines &rarr;</a>
             </div>
-
-            <div class="feature">
-                <h3>🚚 Easy Ordering</h3>
-                <p>
-                    Add medicines to your cart and place your order easily.
-                </p>
+            <div class="feature-grid">
+                <article class="feature">
+                    <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 16 8-8m-9 9a5 5 0 0 1-7-7l10-10a5 5 0 0 1 7 7L8 17Z" transform="translate(3 3) scale(.8)"/></svg></div>
+                    <h3>Your everyday essentials</h3>
+                    <p>Browse medicines and healthcare products, with prices and availability at a glance.</p>
+                </article>
+                <article class="feature">
+                    <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 7h12l2 14H4L6 7Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2m-6 6 2 2 4-4"/></svg></div>
+                    <h3>Less hassle, more care</h3>
+                    <p>Add what you need to your cart, choose your delivery address, and pay with Paystack.</p>
+                </article>
+                <article class="feature">
+                    <div class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="3"/><path d="M8 2v4m8-4v4M4 10h16m-12 5 3 3 5-5"/></svg></div>
+                    <h3>Stay in the know</h3>
+                    <p>Keep your orders in one place and follow their status from your account.</p>
+                </article>
             </div>
-
-            <div class="feature">
-                <h3>🔒 Secure Payments</h3>
-                <p>
-                    Pay securely through our payment system.
-                </p>
-            </div>
-
         </section>
 
+        <section class="getting-started" aria-labelledby="getting-started-title">
+            <div>
+                <h2 id="getting-started-title">Good care starts here.</h2>
+                <p>Explore the catalog and find what you need for your next order.</p>
+            </div>
+            <a class="button" href="medicines.html">Explore the catalog <span aria-hidden="true">&rarr;</span></a>
+        </section>
     </main>
 
     <footer>
+        <a class="footer-brand" href="index.html">PharmaHub</a>
         <p>&copy; 2026 PharmaHub. All rights reserved.</p>
+        <a href="medicines.html">Browse medicines</a>
     </footer>
 
     <script src="js/nav.js"></script>

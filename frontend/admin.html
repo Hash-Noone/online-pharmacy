@@ -15,28 +15,30 @@
 </head>
 
 <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
 
     <header>
-        <nav>
-            <h1>PharmaHub</h1>
+        <nav class="site-nav" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="PharmaHub home"><span class="brand-mark" aria-hidden="true">+</span>Pharma<span>Hub</span></a>
 
-            <div>
+            <div class="nav-links" id="navigation-links">
                 <a href="index.html">Home</a>
                 <a href="medicines.html">Medicines</a>
                 <a href="login.html">Login</a>
-                <a href="cart.html">Cart 🛒</a>
+                <a href="cart.html">Cart</a>
             </div>
         </nav>
     </header>
 
-    <main class="admin-page">
+    <main class="admin-page" id="main-content" tabindex="-1">
 
         <section class="admin-header">
-            <h2>Admin Dashboard</h2>
+            <span class="eyebrow">Your workspace</span>
+            <h1>Admin dashboard</h1>
             <p>Manage medicines, orders, and analytics.</p>
         </section>
 
-        <nav class="admin-tabs">
+        <nav class="admin-tabs" aria-label="Dashboard sections">
             <button class="admin-tab-button active" data-tab="medicines-tab">Medicines</button>
             <button class="admin-tab-button" data-tab="orders-tab">Orders</button>
             <button class="admin-tab-button" data-tab="analytics-tab">Analytics</button>
@@ -47,22 +49,23 @@
         <section id="medicines-tab" class="admin-tab-panel">
 
             <div class="admin-panel-header">
-                <h3>Medicines</h3>
+                <h2>Medicines</h2>
                 <button id="show-add-medicine">+ Add Medicine</button>
             </div>
 
             <form id="add-medicine-form" class="admin-form hidden">
                 <div class="admin-form-grid">
-                    <input type="text" id="med-name" placeholder="Name" required>
-                    <input type="number" id="med-price" placeholder="Price" step="0.01" min="0.01" required>
-                    <input type="text" id="med-category" placeholder="Category" required>
-                    <input type="number" id="med-stock" placeholder="Stock" min="0" required>
-                    <input type="text" id="med-description" placeholder="Description" required>
-                    <input type="url" id="med-image-url" placeholder="Image URL (optional)">
+                    <label for="med-name">Name<input type="text" id="med-name" placeholder="Medicine name" required></label>
+                    <label for="med-price">Price (₦)<input type="number" id="med-price" placeholder="0.00" step="0.01" min="0.01" required></label>
+                    <label for="med-category">Category<input type="text" id="med-category" placeholder="Category" required></label>
+                    <label for="med-stock">Stock<input type="number" id="med-stock" placeholder="Available quantity" min="0" required></label>
+                    <label for="med-description">Description<input type="text" id="med-description" placeholder="Product description" required></label>
+                    <label for="med-image-url">Image URL (optional)<input type="url" id="med-image-url" placeholder="https://…"></label>
                 </div>
                 <button type="submit">Save Medicine</button>
             </form>
 
+            <div class="table-scroll" role="region" aria-label="Medicine inventory" tabindex="0">
             <table class="admin-table">
                 <thead>
                     <tr>
@@ -71,17 +74,19 @@
                         <th>Category</th>
                         <th>Price</th>
                         <th>Stock</th>
-                        <th></th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="medicines-table-body"></tbody>
             </table>
+            </div>
+            <p class="table-hint">On smaller screens, scroll the table to see all columns.</p>
         </section>
 
         <!-- Orders -->
         <section id="orders-tab" class="admin-tab-panel hidden">
             <div class="admin-panel-header">
-                <h3>Orders</h3>
+                <h2>Orders</h2>
                 <div class="orders-toolbar">
                     <label for="orders-sort">Sort by date</label>
                     <select id="orders-sort">
@@ -91,6 +96,7 @@
                 </div>
             </div>
 
+            <div class="table-scroll" role="region" aria-label="Customer orders" tabindex="0">
             <table class="admin-table">
                 <thead>
                     <tr>
@@ -101,30 +107,32 @@
                         <th>Total</th>
                         <th>Status</th>
                         <th>Payment</th>
-                        <th></th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="orders-table-body"></tbody>
             </table>
+            </div>
+            <p class="table-hint">On smaller screens, scroll the table to see all columns.</p>
         </section>
 
         <!-- Analytics -->
         <section id="analytics-tab" class="admin-tab-panel hidden">
-            <h3>Analytics</h3>
+            <h2>Analytics</h2>
 
             <div class="analytics-cards">
                 <div class="analytics-card">
-                    <h4>Today</h4>
+                    <h3>Today</h3>
                     <div class="analytics-revenue" id="analytics-today-revenue">₦0</div>
                     <div class="analytics-orders" id="analytics-today-orders">0 paid orders</div>
                 </div>
                 <div class="analytics-card">
-                    <h4>This Week</h4>
+                    <h3>This week</h3>
                     <div class="analytics-revenue" id="analytics-week-revenue">₦0</div>
                     <div class="analytics-orders" id="analytics-week-orders">0 paid orders</div>
                 </div>
                 <div class="analytics-card">
-                    <h4>This Month</h4>
+                    <h3>This month</h3>
                     <div class="analytics-revenue" id="analytics-month-revenue">₦0</div>
                     <div class="analytics-orders" id="analytics-month-orders">0 paid orders</div>
                 </div>
@@ -132,6 +140,7 @@
 
             <div class="analytics-section">
                 <h3>Low Inventory Alerts</h3>
+                <div class="table-scroll" role="region" aria-label="Low inventory alerts" tabindex="0">
                 <table class="admin-table">
                     <thead>
                         <tr>
@@ -142,10 +151,12 @@
                     </thead>
                     <tbody id="low-stock-table-body"></tbody>
                 </table>
+                </div>
             </div>
 
             <div class="analytics-section">
                 <h3>Best Sellers</h3>
+                <div class="table-scroll" role="region" aria-label="Best sellers" tabindex="0">
                 <table class="admin-table">
                     <thead>
                         <tr>
@@ -156,22 +167,23 @@
                     </thead>
                     <tbody id="best-sellers-table-body"></tbody>
                 </table>
+                </div>
             </div>
         </section>
 
         <!-- Admins -->
         <section id="admins-tab" class="admin-tab-panel hidden">
-            <h3>Create Admin Account</h3>
+            <h2>Create admin account</h2>
 
             <form id="add-admin-form" class="admin-form">
                 <div class="admin-form-grid">
-                    <input type="text" id="admin-username" placeholder="Username" required>
-                    <input type="password" id="admin-password" placeholder="Password (min 8 chars)" minlength="8" required>
+                    <label for="admin-username">Username<input type="text" id="admin-username" placeholder="Username" autocomplete="username" required></label>
+                    <label for="admin-password">Password<input type="password" id="admin-password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" required></label>
                 </div>
                 <button type="submit">Create Admin</button>
             </form>
 
-            <p id="admin-message" class="form-message"></p>
+            <p id="admin-message" class="form-message" role="status"></p>
         </section>
 
     </main>

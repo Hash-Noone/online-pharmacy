@@ -15,32 +15,37 @@
 </head>
 
 <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
 
     <header>
-        <nav>
-            <h1>PharmaHub</h1>
+        <nav class="site-nav" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="PharmaHub home"><span class="brand-mark" aria-hidden="true">+</span>Pharma<span>Hub</span></a>
 
-            <div>
+            <div class="nav-links" id="navigation-links">
                 <a href="index.html">Home</a>
                 <a href="medicines.html">Medicines</a>
                 <a href="login.html">Login</a>
-                <a href="cart.html">Cart 🛒</a>
+                <a href="cart.html">Cart</a>
             </div>
         </nav>
     </header>
 
-    <main>
+    <main class="cart-page" id="main-content" tabindex="-1">
         <section>
 
-            <h2>Your Cart</h2>
+            <div class="page-heading">
+                <span class="eyebrow">Almost there</span>
+                <h1>Your cart</h1>
+                <p>Review your essentials and tell us where to deliver them.</p>
+            </div>
 
-            <div id="cart-items">
-                <!-- JavaScript will put cart items here -->
+            <div id="cart-items" aria-live="polite">
+                <p class="cart-empty">Loading your cart…</p>
             </div>
 
             <div id="delivery-address-section" class="delivery-address-group hidden">
                 <label for="delivery-address">Delivery Address</label>
-                <textarea id="delivery-address" placeholder="Enter the address where your order should be delivered" required></textarea>
+                <textarea id="delivery-address" autocomplete="street-address" placeholder="Enter the address where your order should be delivered" required></textarea>
             </div>
 
             <div id="cart-summary" class="cart-summary hidden">
@@ -62,9 +67,10 @@
                 </div>
             </div>
 
-            <button id="checkout-button">
+            <button id="checkout-button" disabled>
                 Checkout
             </button>
+            <p class="checkout-note">Payments are completed on Paystack.</p>
 
         </section>
     </main>
