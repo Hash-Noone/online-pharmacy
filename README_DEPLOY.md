@@ -59,9 +59,9 @@ web service on Render, Railway, Fly.io, etc.:
 4. Add a Postgres database and set `DATABASE_URL` to its connection string
    — there's no SQLite fallback, so this is required even for local dev/testing,
    not just production.
-5. In your Paystack dashboard, no webhook/callback URL configuration is
-   required for this integration (verification happens when the shopper's
-   browser hits `/orders/{id}/payment/verify`), but do switch from your
+5. In your Paystack dashboard, set the webhook URL to your site's
+   `/payments/paystack/webhook` endpoint. This records successful charges even
+   if the shopper never returns to the browser callback. Switch from your
    `sk_test_...` key to `sk_live_...` when you go live.
 
 ## Expected project structure
@@ -89,3 +89,16 @@ Procfile
   introduce a configurable API base URL and prefix every fetch call with it.
   Not done here since it isn't needed for the recommended single-service
   deployment.
+
+## Local tests
+
+Start the local Postgres service with `docker compose up -d db`. With Node.js
+available, install the test dependencies and run pytest from the repository root:
+
+```sh
+python -m pip install -r requirements-dev.txt
+TEST_DATABASE_URL=postgresql+psycopg2://pharmahub:pharmahub@localhost:5432/pharmahub python -m pytest
+```
+
+Use a local/disposable Postgres database. The tests create and drop a dedicated
+schema and mock calls to Paystack.
